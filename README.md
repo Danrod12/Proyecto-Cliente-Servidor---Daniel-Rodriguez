@@ -1,37 +1,37 @@
-# YyHarrington — Avance 2
+*** Proyecto Progrmacion cliente Servidor - Empresa: YyHarrington — Avance final ***
 
-Proyecto de escritorio Java 17 y Swing, organizado con los paquetes que ya usaba el primer avance. El inicio se ejecuta desde `formularios.FrmLogin`.
+Proyecto de escritorio Java 17 y Swing. El inicio se ejecuta desde la clase "formularios.FrmLogin"
 
 ## Abrir en NetBeans
 
-1. Extraiga `Avance2_Proyecto.zip` en una carpeta.
-2. En NetBeans, seleccione **File → Open Project**.
-3. Elija la carpeta extraída `Proyecto` (la que contiene directamente `pom.xml`), no el archivo ZIP ni la carpeta contenedora de nivel superior.
-4. Si NetBeans pregunta si confía en el proyecto, ábralo y espere a que termine la descarga o resolución de dependencias Maven.
+1. Extraiga  "ProyectoFinal_Grupo1.zip" en una carpeta
+2. En NetBeans, seleccione **File → Open Project**
+3. Elija la carpeta extraída "Proyecto" (la que contiene directamente "pom.xml")
+4. Si NetBeans pregunta si confía en el proyecto, abralo y espere a que termine la descarga o resolución de dependencias Maven
 
 ## Módulos incluidos
 
-- Acceso con contraseñas SHA-256 y salt, bitácora de intentos y bloqueo de usuarios desactivados.
-- Ventana principal con rol visible. El registro público asigna el rol `USUARIO`; las opciones de usuarios y bitácora solo se agregan a la interfaz para `ADMINISTRADOR`.
-- Administración de usuarios: búsqueda, edición de datos y rol, activación y desactivación. Las contraseñas, hashes y salts no se muestran.
-- CRUD de clientes y servicios, con búsqueda, validación, confirmación al eliminar y actualización de las tablas.
-- Registro de pedido y detalle con `setAutoCommit(false)`, `commit()` y `rollback()`.
-- Exportación CSV con encabezados y selector de archivo.
-- Consultas, cambios, transacción y exportación ejecutados con `SwingWorker`.
+- Acceso con contraseñas SHA-256 y salt, bitácora de intentos y bloqueo de usuarios desactivados
+- Ventana principal con rol visible. El registro público asigna el rol "USUARIO"; las opciones de usuarios y bitácora solo se agregan a la interfaz para "ADMINISTRADOR"
+- Administración de usuarios: búsqueda, edición de datos y rol, activación y desactivación. Las contraseñas, hashes y salts no se muestran
+- CRUD de clientes y servicios, con búsqueda, validación, confirmación al eliminar y actualización de las tablas
+- Registro de pedido y detalle con "setAutoCommit(false)", "commit()" y "rollback()"
+- Exportación CSV con encabezados y selector de archivo
+- Consultas, cambios, transacción y exportación ejecutados con "SwingWorker"
 
-## Tablas que requiere el código
+## Base de datos y script SQL
 
-Este paquete no trae un script SQL porque la base de datos queda a cargo del grupo. Ajuste los nombres en los DAO si el modelo SQL final usa otros nombres.
+El proyecto incluye "ScriptSQL_Avance2.sql". El script crea la base de datos "dbpcs", sus tablas, restricciones y datos de prueba. Para preparar la base de datos:
 
-- `usuario`: campos existentes `nombre`, `telefono`, `puesto`, `correo`, `clave`, `salt`; se agregan `rol` (`ADMINISTRADOR` o `USUARIO`) y `activo` (booleano). `correo` debe ser `UNIQUE`.
-- `bitacora_acceso`: `id_bitacora` (PK), `correo`, `resultado` y `fecha_hora`.
-- `cliente`: `id_cliente` (PK), `nombre`, `telefono` y `correo` (`UNIQUE`).
-- `servicio`: `id_servicio` (PK), `nombre` (`UNIQUE`), `descripcion` y `precio`.
-- `pedido`: `id_pedido` (PK), `id_cliente` (FK a `cliente`), `fecha` y `total`.
-- `detalle_pedido`: PK propia, `id_pedido` (FK a `pedido`), `id_servicio` (FK a `servicio`), `cantidad` y `precio_unitario`.
+1. Inicie MySQL y abra "ScriptSQL_Avance2.sql" en MySQL Workbench.
+2. Ejecute el script completo. Este crea la base "dbpcs" y carga usuarios, clientes, servicios y pedidos de prueba
+3. Configure los datos locales de conexión en "clases.Conexion" para que coincidan con su instalación de MySQL
+4. Inicie la aplicación desde NetBeans o con Maven
 
-Los tipos y restricciones NOT NULL deben corresponder con las validaciones de cada formulario. Las relaciones entre pedido, cliente, detalle y servicio permiten que MySQL rechace eliminaciones de registros que aún estén relacionados.
+- El modelo incluye las tablas "usuario", "bitacora_acceso", "cliente", "servicio", "pedido" y "detalle_pedido". El script define claves primarias y foráneas, correos únicos, nombres de servicio únicos, restricciones para roles, precios, cantidades y totales, y reglas para actualizar o eliminar registros relacionados
+
+- Los datos de prueba incluyen usuarios con rol "ADMINISTRADOR" y "USUARIO", diez clientes, diez servicios y dos pedidos con sus detalles. Los correos y contraseñas de prueba están indicados en los comentarios del script
 
 ## Conexión
 
-Configure `clases.Conexion` con los datos locales de MySQL, incluya `mysql-connector-j` (ya declarado en Maven) y cree las tablas anteriores antes de iniciar la aplicación.
+La conexión usa la base "dbpcs" en MySQL local. Ajuste en "clases.Conexion" el puerto, usuario y contraseña según su instalación. La dependencia "mysql-connector-j" ya está declarada en Maven. Ejecute el script SQL antes de iniciar la aplicación
