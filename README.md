@@ -30,7 +30,7 @@ El proyecto incluye "ScriptSQL_Avance2.sql". El script crea la base de datos "db
 
 - El modelo incluye las tablas "usuario", "bitacora_acceso", "cliente", "servicio", "pedido" y "detalle_pedido". El script define claves primarias y foráneas, correos únicos, nombres de servicio únicos, restricciones para roles, precios, cantidades y totales, y reglas para actualizar o eliminar registros relacionados
 
-- Los datos de prueba incluyen usuarios con rol "ADMINISTRADOR" y "USUARIO", diez clientes, diez servicios y dos pedidos con sus detalles. Los correos y contraseñas de prueba están indicados en los comentarios del script
+- Los datos de prueba incluyen usuarios con rol "ADMINISTRADOR" y "USUARIO", diez clientes, diez servicios y tres pedidos con sus detalles. Los correos y contraseñas de prueba están indicados en los comentarios del script
 
 ## Conexión
 
