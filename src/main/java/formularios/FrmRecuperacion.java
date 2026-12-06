@@ -1,6 +1,6 @@
 /*
 * Clase: FrmRecuperacion.java
-* Autores: Daniel Rodriguez y Edson Acuña 
+* Autor: Daniel Alejandro Rodriguez Leon 
 * Fecha: 26/11/2026
  **/
 package formularios;
@@ -101,7 +101,10 @@ public class FrmRecuperacion extends JFrame {
     private void recuperar() {
         String correo = txtCorreo.getText();
         String telefono = txtTelefono.getText();
-        if (!UsuarioValidacion.ValidarRecuperacion(correo, telefono)) {
+        String errorValidacion = UsuarioValidacion.ValidarRecuperacion(correo, telefono);
+        if (errorValidacion != null) {
+            JOptionPane.showMessageDialog(this, errorValidacion,
+                    "Validación", JOptionPane.WARNING_MESSAGE);
             return;
         }
 

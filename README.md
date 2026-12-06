@@ -1,4 +1,4 @@
-*** Proyecto Progrmacion cliente Servidor - Empresa: YyHarrington — Avance final ***
+*** Proyecto Programacion cliente Servidor - Empresa: YyHarrington — Avance final ***
 
 Proyecto de escritorio Java 17 y Swing. El inicio se ejecuta desde la clase "formularios.FrmLogin"
 

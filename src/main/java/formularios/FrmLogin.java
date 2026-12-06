@@ -1,6 +1,6 @@
 /*
 * Clase: FrmLogin.java
-* Autores: Daniel Rodriguez y Edson Acuña 
+* Autor: Daniel Alejandro Rodriguez Leon 
 * Fecha: 26/11/2026
  **/
 package formularios;
@@ -95,7 +95,10 @@ public class FrmLogin extends JFrame {
 
     private void ingresar() {
         Usuario usuario = new Usuario(txtCorreo.getText(), new String(txtClave.getPassword()));
-        if (!UsuarioValidacion.ValidarLogin(usuario)) {
+        String errorValidacion = UsuarioValidacion.ValidarLogin(usuario);
+        if (errorValidacion != null) {
+            javax.swing.JOptionPane.showMessageDialog(this, errorValidacion,
+                    "Validación", javax.swing.JOptionPane.WARNING_MESSAGE);
             return;
         }
         btnIngresar.setEnabled(false);

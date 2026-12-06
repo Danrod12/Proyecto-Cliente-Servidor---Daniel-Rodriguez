@@ -1,6 +1,6 @@
 /*
 * Clase: PedidoDAO.java
-* Autores: Daniel Rodriguez y Edson Acuña
+* Autor: Daniel Alejandro Rodriguez Leon
 */
 package dao;
 

@@ -1,6 +1,6 @@
 /*
 * Clase: Conexion.java
-* Autores: Daniel Rodriguez y Edson Acuña 
+* Autor: Daniel Alejandro Rodriguez Leon 
 * Fecha: 25/10/2026
  **/
 package clases;

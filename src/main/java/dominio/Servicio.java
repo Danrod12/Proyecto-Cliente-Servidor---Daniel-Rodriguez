@@ -1,6 +1,6 @@
 /*
 * Clase: Servicio.java
-* Autores: Daniel Rodriguez y Edson Acuña
+* Autor: Daniel Alejandro Rodriguez Leon
 * Fecha: 26/11/2026
  **/
 package dominio;

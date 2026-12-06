@@ -1,6 +1,6 @@
 /*
 * Clase: FrmRegistro.java
-* Autores: Daniel Rodriguez y Edson Acuña 
+* Autor: Daniel Alejandro Rodriguez Leon 
 * Fecha: 26/11/2026
  **/
 package formularios;
@@ -118,7 +118,10 @@ public class FrmRegistro extends JFrame {
                 new String(txtClave.getPassword())
         );
 
-        if (!UsuarioValidacion.ValidarRegistro(usuario)) {
+        String errorValidacion = UsuarioValidacion.ValidarRegistro(usuario);
+        if (errorValidacion != null) {
+            javax.swing.JOptionPane.showMessageDialog(this, errorValidacion,
+                    "Validación", javax.swing.JOptionPane.WARNING_MESSAGE);
             return;
         }
 
