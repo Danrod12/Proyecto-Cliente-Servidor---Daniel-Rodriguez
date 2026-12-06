@@ -7,7 +7,6 @@ package dao;
 
 import clases.ClsEncriptar;
 import clases.Conexion;
-import dao.validaciones.UsuarioValidacion;
 import dominio.Usuario;
 import excepciones.PersistenciaException;
 import java.security.SecureRandom;
@@ -16,34 +15,22 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import javax.swing.JOptionPane;
 import puertos.Iautenticacion;
 
 public class UsuarioDAO implements Iautenticacion {
 
-    private static void mostrarError(String mensaje) {
-        Runnable mostrar = () -> JOptionPane.showMessageDialog(null, mensaje, "Error!", JOptionPane.ERROR_MESSAGE);
-        if (javax.swing.SwingUtilities.isEventDispatchThread()) mostrar.run();
-        else javax.swing.SwingUtilities.invokeLater(mostrar);
-    }
-
     // LOGIN: busca el correo, calcula el hash con el salt guardado y compara
     
     @Override
-    public boolean ValidarAcceso(Usuario u) {
+    public boolean ValidarAcceso(Usuario u) throws PersistenciaException {
         String correo = u.getCorreo() == null ? "" : u.getCorreo().trim().toLowerCase();
-        if (!UsuarioValidacion.ValidarLogin(u)) {
-            registrarIntento(correo, false);
-            return false;
-        }
-
         String sql = "SELECT clave, salt, rol, activo FROM usuario WHERE correo = ?";
         boolean acceso = false;
 
         try (Connection con = Conexion.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
 
-            ps.setString(1, u.getCorreo());
+            ps.setString(1, correo);
 
             try (ResultSet rs = ps.executeQuery()) {
 
@@ -55,28 +42,35 @@ public class UsuarioDAO implements Iautenticacion {
             }
 
         } catch (SQLException e) {
-            mostrarError("Error de base de datos: " + e.getMessage());
+            throw new PersistenciaException("No se pudo consultar el acceso del usuario.", e);
         }
         registrarIntento(correo, acceso);
-        if (!acceso) mostrarError("Correo o contraseña incorrectos, o usuario desactivado!");
         return acceso;
     }
 
-    private void registrarIntento(String correo, boolean exitoso) {
-        try { new BitacoraDAO().registrar(correo, exitoso); }
-        catch (PersistenciaException e) { mostrarError(e.getMessage()); }
+    private void registrarIntento(String correo, boolean exitoso) throws PersistenciaException {
+        new BitacoraDAO().registrar(correo, exitoso);
+    }
+
+    public boolean existeCorreo(String correo) throws PersistenciaException {
+        String sql = "SELECT 1 FROM usuario WHERE LOWER(correo) = ? LIMIT 1";
+        String correoNormalizado = correo == null ? "" : correo.trim().toLowerCase();
+        try (Connection con = Conexion.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, correoNormalizado);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new PersistenciaException("No se pudo verificar el correo del usuario.", e);
+        }
     }
 
     
     // REGISTRO: valida, genera el hash y guarda en MySQL
     
     @Override
-    public boolean Registrar(Usuario u) {
-
-        if (!UsuarioValidacion.ValidarRegistro(u)) {
-            return false;
-        }
-
+    public boolean Registrar(Usuario u) throws PersistenciaException {
         u.setSalt(ClsEncriptar.generarSalt());
         u.setClave(ClsEncriptar.encriptaSHA256(u.getClave(), u.getSalt()));
 
@@ -100,19 +94,10 @@ public class UsuarioDAO implements Iautenticacion {
             return true;
 
         } catch (SQLException e) {
-
-            String mensaje;
-
-            switch (e.getErrorCode()) {
-                case 1062:
-                    mensaje = "El correo electrónico ya existe!";
-                    break;
-                default:
-                    mensaje = "Error de base de datos: " + e.getMessage();
-            }
-
-            mostrarError(mensaje);
-            return false;
+            String mensaje = e.getErrorCode() == 1062
+                    ? "El correo electrónico ya existe."
+                    : "No se pudo registrar el usuario.";
+            throw new PersistenciaException(mensaje, e);
         }
     }
 
@@ -120,7 +105,7 @@ public class UsuarioDAO implements Iautenticacion {
     // BUSCAR: trae los datos del usuario 
     
     @Override
-    public Usuario BuscarPorCorreo(String correo) {
+    public Usuario BuscarPorCorreo(String correo) throws PersistenciaException {
 
         String sql = "SELECT nombre, telefono, puesto, correo, rol, activo FROM usuario WHERE correo = ?";
 
@@ -144,8 +129,7 @@ public class UsuarioDAO implements Iautenticacion {
             }
 
         } catch (SQLException e) {
-            mostrarError("Error de base de datos: " + e.getMessage());
-            return null;
+            throw new PersistenciaException("No se pudieron consultar los datos del usuario.", e);
         }
     }
 
@@ -153,12 +137,7 @@ public class UsuarioDAO implements Iautenticacion {
     // RECUPERACION: contraseña temporal - Se verifica que el correo y el teléfono coincidan con el registro
     
     @Override
-    public String RecuperarClave(String correo, String telefono) {
-
-        if (!UsuarioValidacion.ValidarRecuperacion(correo, telefono)) {
-            return null;
-        }
-
+    public String RecuperarClave(String correo, String telefono) throws PersistenciaException {
         String sqlBuscar = "SELECT telefono FROM usuario WHERE correo = ?";
         String sqlActualizar = "UPDATE usuario SET clave = ?, salt = ? WHERE correo = ?";
         String correoLimpio = correo.trim().toLowerCase();
@@ -171,7 +150,6 @@ public class UsuarioDAO implements Iautenticacion {
 
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
-                        mostrarError("Correo o teléfono incorrectos!");
                         return null;
                     }
 
@@ -179,7 +157,6 @@ public class UsuarioDAO implements Iautenticacion {
                     String ingresado = telefono.replaceAll("[\\s-]", "");
 
                     if (!guardado.equals(ingresado)) {
-                        mostrarError("Correo o teléfono incorrectos!");
                         return null;
                     }
                 }
@@ -200,8 +177,7 @@ public class UsuarioDAO implements Iautenticacion {
             return temporal;
 
         } catch (SQLException e) {
-            mostrarError("Error de base de datos: " + e.getMessage());
-            return null;
+            throw new PersistenciaException("No se pudo recuperar la contraseña.", e);
         }
     }
 
@@ -220,9 +196,8 @@ public class UsuarioDAO implements Iautenticacion {
     // LISTAR: todos los usuarios registrados
     
     @Override
-    public ArrayList<Usuario> Listar() {
-        try { return Listar(""); }
-        catch (PersistenciaException e) { mostrarError(e.getMessage()); return new ArrayList<>(); }
+    public ArrayList<Usuario> Listar() throws PersistenciaException {
+        return Listar("");
     }
 
     public ArrayList<Usuario> Listar(String filtro) throws PersistenciaException {

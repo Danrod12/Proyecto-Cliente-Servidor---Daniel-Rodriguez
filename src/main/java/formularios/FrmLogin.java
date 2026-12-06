@@ -6,6 +6,7 @@
 package formularios;
 
 import dao.UsuarioDAO;
+import dao.validaciones.UsuarioValidacion;
 import dominio.Usuario;
 import java.awt.Color;
 import java.awt.Font;
@@ -94,10 +95,13 @@ public class FrmLogin extends JFrame {
 
     private void ingresar() {
         Usuario usuario = new Usuario(txtCorreo.getText(), new String(txtClave.getPassword()));
+        if (!UsuarioValidacion.ValidarLogin(usuario)) {
+            return;
+        }
         btnIngresar.setEnabled(false);
         setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
         new javax.swing.SwingWorker<Usuario, Void>() {
-            @Override protected Usuario doInBackground() {
+            @Override protected Usuario doInBackground() throws Exception {
                 Iautenticacion auth = new UsuarioDAO();
                 if (!auth.ValidarAcceso(usuario)) return null;
                 return auth.BuscarPorCorreo(usuario.getCorreo());
@@ -110,10 +114,17 @@ public class FrmLogin extends JFrame {
                     if (datos != null) {
                         new FrmPrincipal(datos).setVisible(true);
                         dispose();
+                    } else {
+                        javax.swing.JOptionPane.showMessageDialog(FrmLogin.this,
+                                "Correo o contraseña incorrectos, o usuario desactivado!",
+                                "Acceso denegado", javax.swing.JOptionPane.WARNING_MESSAGE);
                     }
                 } catch (Exception ex) {
+                    Throwable causa = ex.getCause();
+                    String mensaje = causa == null
+                            ? "No se pudo completar el inicio de sesión." : causa.getMessage();
                     javax.swing.JOptionPane.showMessageDialog(FrmLogin.this,
-                            "No se pudo completar el inicio de sesión.", "Error", javax.swing.JOptionPane.ERROR_MESSAGE);
+                            mensaje, "Error", javax.swing.JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();

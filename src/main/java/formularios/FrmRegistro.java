@@ -22,7 +22,6 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
-import puertos.Iautenticacion;
 
 
  // Formulario de registro de nuevos usuarios.
@@ -127,9 +126,12 @@ public class FrmRegistro extends JFrame {
         setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
         new javax.swing.SwingWorker<Boolean, Void>() {
             @Override
-            protected Boolean doInBackground() {
-                Iautenticacion auth = new UsuarioDAO();
-                return auth.Registrar(usuario);
+            protected Boolean doInBackground() throws Exception {
+                UsuarioDAO dao = new UsuarioDAO();
+                if (dao.existeCorreo(usuario.getCorreo())) {
+                    return false;
+                }
+                return dao.Registrar(usuario);
             }
 
             @Override
@@ -141,10 +143,17 @@ public class FrmRegistro extends JFrame {
                         javax.swing.JOptionPane.showMessageDialog(FrmRegistro.this,
                                 "Usuario creado con éxito!");
                         regresar();
+                    } else {
+                        javax.swing.JOptionPane.showMessageDialog(FrmRegistro.this,
+                                "Ese correo electrónico ya está registrado.", "Dato repetido",
+                                javax.swing.JOptionPane.WARNING_MESSAGE);
                     }
                 } catch (Exception ex) {
+                    Throwable causa = ex.getCause();
+                    String mensaje = causa == null
+                            ? "No se pudo guardar el usuario." : causa.getMessage();
                     javax.swing.JOptionPane.showMessageDialog(FrmRegistro.this,
-                            "No se pudo guardar el usuario.", "Error",
+                            mensaje, "Error",
                             javax.swing.JOptionPane.ERROR_MESSAGE);
                 }
             }

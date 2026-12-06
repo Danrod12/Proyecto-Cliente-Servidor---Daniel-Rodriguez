@@ -8,13 +8,17 @@ package formularios;
 import archivos.ArchivoCsv;
 import dao.ClienteDAO;
 import dominio.Cliente;
+import excepciones.PersistenciaException;
 import java.awt.BorderLayout;
+import java.awt.Dialog;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.io.File;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -110,36 +114,75 @@ public class PnlClientes extends JPanel {
     }
 
     private void editar(Cliente actual) {
-        JTextField txtNombre = new JTextField(actual == null ? "" : actual.getNombre());
-        JTextField txtTelefono = new JTextField(actual == null ? "" : actual.getTelefono());
-        JTextField txtCorreo = new JTextField(actual == null ? "" : actual.getCorreo());
-        Object[] campos = {"Nombre completo:", txtNombre, "Teléfono:", txtTelefono,
-            "Correo:", txtCorreo};
+        JTextField txtNombre = new JTextField(actual == null ? "" : actual.getNombre(), 16);
+        JTextField txtTelefono = new JTextField(actual == null ? "" : actual.getTelefono(), 16);
+        JTextField txtCorreo = new JTextField(actual == null ? "" : actual.getCorreo(), 16);
         String titulo = actual == null ? "Nuevo cliente" : "Editar cliente";
-        int opcion = JOptionPane.showConfirmDialog(this, campos, titulo,
-                JOptionPane.OK_CANCEL_OPTION);
-        if (opcion != JOptionPane.OK_OPTION) {
-            return;
-        }
+        JDialog dialogo = new JDialog(javax.swing.SwingUtilities.getWindowAncestor(this), titulo,
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dialogo.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        JPanel campos = new JPanel(new GridLayout(0, 2, 8, 8));
+        campos.add(new JLabel("Nombre completo:"));
+        campos.add(txtNombre);
+        campos.add(new JLabel("Teléfono:"));
+        campos.add(txtTelefono);
+        campos.add(new JLabel("Correo:"));
+        campos.add(txtCorreo);
 
-        String telefonoLimpio = txtTelefono.getText().replaceAll("[\\s-]", "");
-        boolean correoValido = txtCorreo.getText().matches(
-                "^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$");
-        boolean telefonoValido = telefonoLimpio.matches("(\\+?506)?\\d{8}");
-        if (txtNombre.getText().isBlank() || !correoValido || !telefonoValido) {
-            JOptionPane.showMessageDialog(this,
-                    "Ingrese nombre, correo válido y teléfono de 8 dígitos.",
-                    "Validación", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
+        JButton btnGuardar = new JButton("Guardar");
+        JButton btnCancelar = new JButton("Cancelar");
+        JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        botones.add(btnCancelar);
+        botones.add(btnGuardar);
+        JPanel contenido = new JPanel(new BorderLayout(8, 8));
+        contenido.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        contenido.add(campos, BorderLayout.CENTER);
+        contenido.add(botones, BorderLayout.SOUTH);
+        dialogo.setContentPane(contenido);
 
-        Cliente cliente = new Cliente(actual == null ? 0 : actual.getId(),
-                txtNombre.getText().trim(), txtTelefono.getText().trim(),
-                txtCorreo.getText().trim().toLowerCase());
-        ejecutar("Guardando cliente...", () -> {
-            dao.guardar(cliente);
-            return true;
-        }, resultado -> cargar());
+        btnCancelar.addActionListener(e -> dialogo.dispose());
+        btnGuardar.addActionListener(e -> {
+            String telefonoLimpio = txtTelefono.getText().replaceAll("[\\s-]", "");
+            boolean correoValido = txtCorreo.getText().matches("^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$");
+            boolean telefonoValido = telefonoLimpio.matches("(\\+?506)?\\d{8}");
+            if (txtNombre.getText().isBlank() || !correoValido || !telefonoValido) {
+                JOptionPane.showMessageDialog(dialogo,
+                        "Ingrese nombre, correo válido y teléfono de 8 dígitos.",
+                        "Validación", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+
+            Cliente cliente = new Cliente(actual == null ? 0 : actual.getId(),
+                    txtNombre.getText().trim(), txtTelefono.getText().trim(),
+                    txtCorreo.getText().trim().toLowerCase());
+            btnGuardar.setEnabled(false);
+            new SwingWorker<Void, Void>() {
+                @Override protected Void doInBackground() throws Exception {
+                    if (dao.existeCorreo(cliente.getCorreo(), cliente.getId())) {
+                        throw new PersistenciaException("Ese correo ya pertenece a otro cliente.");
+                    }
+                    dao.guardar(cliente);
+                    return null;
+                }
+                @Override protected void done() {
+                    try {
+                        get();
+                        dialogo.dispose();
+                        cargar();
+                    } catch (Exception ex) {
+                        btnGuardar.setEnabled(true);
+                        Throwable causa = ex.getCause();
+                        String mensaje = causa == null ? "No se pudo guardar el cliente." : causa.getMessage();
+                        JOptionPane.showMessageDialog(dialogo, mensaje, "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+
+        dialogo.getRootPane().setDefaultButton(btnGuardar);
+        dialogo.pack();
+        dialogo.setLocationRelativeTo(this);
+        dialogo.setVisible(true);
     }
 
     private void eliminar() {

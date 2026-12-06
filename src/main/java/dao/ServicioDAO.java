@@ -29,6 +29,15 @@ public class ServicioDAO {
         catch(SQLIntegrityConstraintViolationException e){throw new PersistenciaException("Ya existe un servicio con ese nombre o está relacionado con pedidos.",e);}
         catch(SQLException e){throw new PersistenciaException("No se pudo guardar el servicio.",e);}
     }
+    public boolean existeNombre(String nombre, int idExcluir) throws PersistenciaException {
+        String sql = "SELECT 1 FROM servicio WHERE LOWER(nombre) = ? AND id_servicio <> ? LIMIT 1";
+        String nombreNormalizado = nombre == null ? "" : nombre.trim().toLowerCase();
+        try (Connection con = Conexion.getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, nombreNormalizado);
+            ps.setInt(2, idExcluir);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException e) { throw new PersistenciaException("No se pudo verificar el nombre del servicio.", e); }
+    }
     public void eliminar(int id) throws PersistenciaException {
         try(Connection con=Conexion.getConnection();PreparedStatement ps=con.prepareStatement("DELETE FROM servicio WHERE id_servicio=?")){ps.setInt(1,id);ps.executeUpdate();}
         catch(SQLIntegrityConstraintViolationException e){throw new PersistenciaException("No se puede eliminar el servicio porque está incluido en pedidos.",e);}

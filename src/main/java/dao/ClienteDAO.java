@@ -30,6 +30,15 @@ public class ClienteDAO {
         } catch (SQLIntegrityConstraintViolationException e) { throw new PersistenciaException("El correo del cliente ya está registrado.", e); }
         catch (SQLException e) { throw new PersistenciaException("No se pudo guardar el cliente.", e); }
     }
+    public boolean existeCorreo(String correo, int idExcluir) throws PersistenciaException {
+        String sql = "SELECT 1 FROM cliente WHERE LOWER(correo) = ? AND id_cliente <> ? LIMIT 1";
+        String correoNormalizado = correo == null ? "" : correo.trim().toLowerCase();
+        try (Connection con = Conexion.getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, correoNormalizado);
+            ps.setInt(2, idExcluir);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException e) { throw new PersistenciaException("No se pudo verificar el correo del cliente.", e); }
+    }
     public void eliminar(int id) throws PersistenciaException {
         try (Connection con = Conexion.getConnection(); PreparedStatement ps = con.prepareStatement("DELETE FROM cliente WHERE id_cliente=?")) { ps.setInt(1,id); ps.executeUpdate(); }
         catch (SQLIntegrityConstraintViolationException e) { throw new PersistenciaException("No se puede eliminar el cliente porque tiene pedidos asociados.", e); }

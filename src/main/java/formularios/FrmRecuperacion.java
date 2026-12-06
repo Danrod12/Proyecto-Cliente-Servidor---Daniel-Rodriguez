@@ -109,7 +109,7 @@ public class FrmRecuperacion extends JFrame {
         setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
         new javax.swing.SwingWorker<String, Void>() {
             @Override
-            protected String doInBackground() {
+            protected String doInBackground() throws Exception {
                 Iautenticacion auth = new UsuarioDAO();
                 return auth.RecuperarClave(correo, telefono);
             }
@@ -126,10 +126,17 @@ public class FrmRecuperacion extends JFrame {
                                 + "\n\nUsela para iniciar sesión.",
                                 "Contraseña temporal", JOptionPane.INFORMATION_MESSAGE);
                         regresar();
+                    } else {
+                        JOptionPane.showMessageDialog(FrmRecuperacion.this,
+                                "Correo o teléfono incorrectos.", "No se encontró la cuenta",
+                                JOptionPane.WARNING_MESSAGE);
                     }
                 } catch (Exception ex) {
+                    Throwable causa = ex.getCause();
+                    String mensaje = causa == null
+                            ? "No se pudo recuperar la contraseña." : causa.getMessage();
                     JOptionPane.showMessageDialog(FrmRecuperacion.this,
-                            "No se pudo recuperar la contraseña.", "Error",
+                            mensaje, "Error",
                             JOptionPane.ERROR_MESSAGE);
                 }
             }

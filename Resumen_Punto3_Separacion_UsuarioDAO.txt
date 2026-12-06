@@ -1,0 +1,219 @@
+RESUMEN DEL PUNTO 3: MENSAJES FUERA DE UsuarioDAO
+=================================================
+
+OBJETIVO
+--------
+
+`UsuarioDAO` se conecta con la base de datos. La pantalla es la que debe mostrar mensajes a la persona que usa el programa. Antes, `UsuarioDAO` abría ventanas `JOptionPane` directamente. Ahora devuelve resultados o comunica errores, y las pantallas deciden qué mostrar.
+
+
+1. CÓMO COMUNICA ERRORES LA CAPA DE DATOS
+-----------------------------------------
+
+Clase: excepciones.PersistenciaException
+
+Esta excepción contiene el mensaje que la pantalla puede mostrar:
+
+    public class PersistenciaException extends Exception {
+        public PersistenciaException(String mensaje, Throwable causa) { super(mensaje, causa); }
+        public PersistenciaException(String mensaje) { super(mensaje); }
+    }
+
+Clase: puertos.Iautenticacion
+
+Las operaciones que pueden fallar por un problema de persistencia declaran que pueden lanzar `PersistenciaException`:
+
+    boolean Registrar(Usuario u) throws PersistenciaException;
+
+    boolean ValidarAcceso(Usuario u) throws PersistenciaException;
+
+    ArrayList<Usuario> Listar() throws PersistenciaException;
+
+    Usuario BuscarPorCorreo(String correo) throws PersistenciaException;
+
+    String RecuperarClave(String correo, String telefono) throws PersistenciaException;
+
+
+2. LOGIN: UsuarioDAO DEVUELVE EL RESULTADO
+------------------------------------------
+
+Clase: dao.UsuarioDAO
+Método: ValidarAcceso(Usuario u)
+
+El DAO consulta la base de datos. Si hay un error SQL, lo convierte en `PersistenciaException`; si las credenciales no coinciden, devuelve `false`. No abre ventanas:
+
+    @Override
+    public boolean ValidarAcceso(Usuario u) throws PersistenciaException {
+        String correo = u.getCorreo() == null ? "" : u.getCorreo().trim().toLowerCase();
+        String sql = "SELECT clave, salt, rol, activo FROM usuario WHERE correo = ?";
+        boolean acceso = false;
+
+        try (Connection con = Conexion.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, correo);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getBoolean("activo")) {
+                    String hash = ClsEncriptar.encriptaSHA256(u.getClave(), rs.getString("salt"));
+                    acceso = hash.equalsIgnoreCase(rs.getString("clave"));
+                    if (acceso) u.setRol(rs.getString("rol"));
+                }
+            }
+        } catch (SQLException e) {
+            throw new PersistenciaException("No se pudo consultar el acceso del usuario.", e);
+        }
+        registrarIntento(correo, acceso);
+        return acceso;
+    }
+
+El registro de la bitácora también comunica fallos por excepción, sin mostrar un diálogo:
+
+    private void registrarIntento(String correo, boolean exitoso) throws PersistenciaException {
+        new BitacoraDAO().registrar(correo, exitoso);
+    }
+
+
+3. LOGIN: FrmLogin MUESTRA LOS MENSAJES
+---------------------------------------
+
+Clase: formularios.FrmLogin
+Método: ingresar()
+
+El formulario llama al DAO dentro de un `SwingWorker`. Si el DAO devuelve `false`, la pantalla muestra el aviso de acceso denegado. Si lanza una excepción, la pantalla muestra el mensaje de error:
+
+    @Override protected Usuario doInBackground() throws Exception {
+        Iautenticacion auth = new UsuarioDAO();
+        if (!auth.ValidarAcceso(usuario)) return null;
+        return auth.BuscarPorCorreo(usuario.getCorreo());
+    }
+
+    @Override protected void done() {
+        btnIngresar.setEnabled(true);
+        setCursor(java.awt.Cursor.getDefaultCursor());
+        try {
+            Usuario datos = get();
+            if (datos != null) {
+                new FrmPrincipal(datos).setVisible(true);
+                dispose();
+            } else {
+                javax.swing.JOptionPane.showMessageDialog(FrmLogin.this,
+                        "Correo o contraseña incorrectos, o usuario desactivado!",
+                        "Acceso denegado", javax.swing.JOptionPane.WARNING_MESSAGE);
+            }
+        } catch (Exception ex) {
+            Throwable causa = ex.getCause();
+            String mensaje = causa == null
+                    ? "No se pudo completar el inicio de sesión." : causa.getMessage();
+            javax.swing.JOptionPane.showMessageDialog(FrmLogin.this,
+                    mensaje, "Error", javax.swing.JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+La ventana se muestra desde `FrmLogin`, y el usuario no necesita conocer el DAO.
+
+
+4. REGISTRO: EL DAO LANZA ERRORES Y FrmRegistro LOS MUESTRA
+----------------------------------------------------------
+
+Clase: dao.UsuarioDAO
+Método: Registrar(Usuario u)
+
+Al guardar, el DAO devuelve `true` si terminó bien. Si SQL falla, lanza una excepción con un mensaje útil:
+
+    } catch (SQLException e) {
+        String mensaje = e.getErrorCode() == 1062
+                ? "El correo electrónico ya existe."
+                : "No se pudo registrar el usuario.";
+        throw new PersistenciaException(mensaje, e);
+    }
+
+Clase: formularios.FrmRegistro
+Método: guardar()
+
+El formulario muestra éxito, duplicado o el error recibido. En ningún caso el DAO abre el mensaje:
+
+    try {
+        if (get()) {
+            javax.swing.JOptionPane.showMessageDialog(FrmRegistro.this,
+                    "Usuario creado con éxito!");
+            regresar();
+        } else {
+            javax.swing.JOptionPane.showMessageDialog(FrmRegistro.this,
+                    "Ese correo electrónico ya está registrado.", "Dato repetido",
+                    javax.swing.JOptionPane.WARNING_MESSAGE);
+        }
+    } catch (Exception ex) {
+        Throwable causa = ex.getCause();
+        String mensaje = causa == null
+                ? "No se pudo guardar el usuario." : causa.getMessage();
+        javax.swing.JOptionPane.showMessageDialog(FrmRegistro.this,
+                mensaje, "Error",
+                javax.swing.JOptionPane.ERROR_MESSAGE);
+    }
+
+
+5. RECUPERACIÓN: FrmRecuperacion MUESTRA EL RESULTADO
+-----------------------------------------------------
+
+En `UsuarioDAO.RecuperarClave`, un correo o teléfono que no coincide se representa con `null`. Los errores técnicos se comunican con `PersistenciaException`.
+
+Clase: formularios.FrmRecuperacion
+Método: recuperar()
+
+La pantalla muestra la contraseña temporal si existe, un aviso si los datos no coinciden y el mensaje de excepción si hubo un fallo técnico:
+
+    String temporal = get();
+    if (temporal != null) {
+        JOptionPane.showMessageDialog(FrmRecuperacion.this,
+                "Su contraseña temporal es:\n\n" + temporal
+                + "\n\nUsela para iniciar sesión.",
+                "Contraseña temporal", JOptionPane.INFORMATION_MESSAGE);
+        regresar();
+    } else {
+        JOptionPane.showMessageDialog(FrmRecuperacion.this,
+                "Correo o teléfono incorrectos.", "No se encontró la cuenta",
+                JOptionPane.WARNING_MESSAGE);
+    }
+
+En el bloque `catch`, la pantalla también extrae y presenta el mensaje de la excepción.
+
+
+6. ADMINISTRACIÓN DE USUARIOS
+-----------------------------
+
+Clase: formularios.PnlUsuarios
+
+El panel llama a `dao.Listar(filtro)` dentro de su tarea. Si falla, el método común `ejecutar` muestra el mensaje en el panel:
+
+    @Override
+    protected T doInBackground() throws Exception {
+        return tarea.ejecutar();
+    }
+
+    @Override
+    protected void done() {
+        setCursor(java.awt.Cursor.getDefaultCursor());
+        lblEstado.setText(" ");
+        try {
+            finalizar.aceptar(get());
+        } catch (Exception ex) {
+            Throwable causa = ex.getCause();
+            String mensaje = causa == null
+                    ? "No se pudo completar la operación." : causa.getMessage();
+            JOptionPane.showMessageDialog(PnlUsuarios.this, mensaje,
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+
+7. RESUMEN DEL RECORRIDO
+------------------------
+
+1. La pantalla valida los datos que la persona ingresó.
+2. La pantalla llama al método correspondiente de `UsuarioDAO`.
+3. `UsuarioDAO` consulta o actualiza la base de datos.
+4. Si la operación resulta bien, el DAO devuelve el resultado.
+5. Si los datos no coinciden, el DAO devuelve `false` o `null`, según el método.
+6. Si hay un error de base de datos, el DAO lanza `PersistenciaException`.
+7. La pantalla decide qué mensaje mostrar y dónde mostrarlo.
+
+En `UsuarioDAO` ya no se importa `JOptionPane`, no existe el método `mostrarError` y no se muestran ventanas. La presentación de mensajes queda en los formularios.

@@ -8,14 +8,18 @@ package formularios;
 import archivos.ArchivoCsv;
 import dao.ServicioDAO;
 import dominio.Servicio;
+import excepciones.PersistenciaException;
 import java.awt.BorderLayout;
+import java.awt.Dialog;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.io.File;
 import java.math.BigDecimal;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -110,35 +114,78 @@ public class PnlServicios extends JPanel {
     }
 
     private void editar(Servicio actual) {
-        JTextField txtNombre = new JTextField(actual == null ? "" : actual.getNombre());
-        JTextField txtDescripcion = new JTextField(actual == null ? "" : actual.getDescripcion());
+        JTextField txtNombre = new JTextField(actual == null ? "" : actual.getNombre(), 16);
+        JTextField txtDescripcion = new JTextField(actual == null ? "" : actual.getDescripcion(), 16);
         JTextField txtPrecio = new JTextField(
-                actual == null ? "" : actual.getPrecio().toPlainString());
-        Object[] campos = {"Nombre:", txtNombre, "Descripción:", txtDescripcion,
-            "Precio (mayor que 0):", txtPrecio};
+                actual == null ? "" : actual.getPrecio().toPlainString(), 16);
         String titulo = actual == null ? "Nuevo servicio" : "Editar servicio";
-        int opcion = JOptionPane.showConfirmDialog(this, campos, titulo,
-                JOptionPane.OK_CANCEL_OPTION);
-        if (opcion != JOptionPane.OK_OPTION) {
-            return;
-        }
+        JDialog dialogo = new JDialog(javax.swing.SwingUtilities.getWindowAncestor(this), titulo,
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dialogo.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        JPanel campos = new JPanel(new GridLayout(0, 2, 8, 8));
+        campos.add(new JLabel("Nombre:"));
+        campos.add(txtNombre);
+        campos.add(new JLabel("Descripción:"));
+        campos.add(txtDescripcion);
+        campos.add(new JLabel("Precio (mayor que 0):"));
+        campos.add(txtPrecio);
 
-        try {
-            BigDecimal precio = new BigDecimal(txtPrecio.getText().trim());
-            if (txtNombre.getText().isBlank() || precio.signum() <= 0) {
-                throw new NumberFormatException();
+        JButton btnGuardar = new JButton("Guardar");
+        JButton btnCancelar = new JButton("Cancelar");
+        JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        botones.add(btnCancelar);
+        botones.add(btnGuardar);
+        JPanel contenido = new JPanel(new BorderLayout(8, 8));
+        contenido.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        contenido.add(campos, BorderLayout.CENTER);
+        contenido.add(botones, BorderLayout.SOUTH);
+        dialogo.setContentPane(contenido);
+
+        btnCancelar.addActionListener(e -> dialogo.dispose());
+        btnGuardar.addActionListener(e -> {
+            BigDecimal precio;
+            try {
+                precio = new BigDecimal(txtPrecio.getText().trim());
+                if (txtNombre.getText().isBlank() || precio.signum() <= 0) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(dialogo,
+                        "Complete el nombre e ingrese un precio numérico mayor que cero.",
+                        "Validación", JOptionPane.WARNING_MESSAGE);
+                return;
             }
+
             Servicio servicio = new Servicio(actual == null ? 0 : actual.getId(),
                     txtNombre.getText().trim(), txtDescripcion.getText().trim(), precio);
-            ejecutar("Guardando servicio...", () -> {
-                dao.guardar(servicio);
-                return true;
-            }, resultado -> cargar());
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this,
-                    "Complete el nombre e ingrese un precio numérico mayor que cero.",
-                    "Validación", JOptionPane.WARNING_MESSAGE);
-        }
+            btnGuardar.setEnabled(false);
+            new SwingWorker<Void, Void>() {
+                @Override protected Void doInBackground() throws Exception {
+                    if (dao.existeNombre(servicio.getNombre(), servicio.getId())) {
+                        throw new PersistenciaException("Ya existe un servicio con ese nombre.");
+                    }
+                    dao.guardar(servicio);
+                    return null;
+                }
+                @Override protected void done() {
+                    try {
+                        get();
+                        dialogo.dispose();
+                        cargar();
+                    } catch (Exception ex) {
+                        btnGuardar.setEnabled(true);
+                        Throwable causa = ex.getCause();
+                        String mensaje = causa == null ? "No se pudo guardar el servicio." : causa.getMessage();
+                        JOptionPane.showMessageDialog(dialogo, mensaje, "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+
+        dialogo.getRootPane().setDefaultButton(btnGuardar);
+        dialogo.pack();
+        dialogo.setLocationRelativeTo(this);
+        dialogo.setVisible(true);
     }
 
     private void eliminar() {

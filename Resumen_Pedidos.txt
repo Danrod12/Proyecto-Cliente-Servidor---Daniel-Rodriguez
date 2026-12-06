@@ -1,0 +1,406 @@
+RESUMEN DEL PROCESO DE PEDIDOS
+================================
+
+Este documento explica, con palabras sencillas, cómo se arma y guarda un pedido con varios servicios. Los fragmentos de código se copiaron de las clases actuales del proyecto.
+
+
+1. ¿QUÉ HACE QUE EL CLIENTE QUEDE BLOQUEADO?
+--------------------------------------------
+
+Clase: formularios.PnlPedidos
+Método: actualizarEstadoControles()
+
+Código exacto:
+
+    private void actualizarEstadoControles() {
+        boolean listo = cboClientes.getItemCount() > 0 && cboServicios.getItemCount() > 0;
+        // Todas las líneas del pedido pertenecen al cliente elegido al comenzar.
+        cboClientes.setEnabled(listo && lineas.isEmpty());
+        cboServicios.setEnabled(listo);
+        spnCantidad.setEnabled(listo);
+        tabla.setEnabled(true);
+        btnRegistrar.setEnabled(listo && !lineas.isEmpty());
+    }
+
+Explicación sencilla:
+`lineas` guarda los servicios que ya se agregaron al pedido. Mientras esa lista tenga al menos una línea, `lineas.isEmpty()` es falso y el selector `cboClientes` queda desactivado. Así no se puede cambiar de cliente a mitad del pedido. Al quitar todas las líneas, la lista queda vacía y el selector vuelve a habilitarse.
+
+
+2. ¿QUÉ ID SE CONSERVA AL ACTUALIZAR LAS LISTAS?
+------------------------------------------------
+
+Hay dos identificadores con funciones distintas:
+
+- `idCliente` identifica al cliente. Se conserva en el selector al recargar clientes y se guarda en la columna `pedido.id_cliente`.
+- `idPedido` identifica el nuevo pedido. La base de datos lo genera al insertar la fila de pedido. Ese mismo ID se escribe en cada fila de detalle para unir todas las líneas con el pedido.
+
+Clase: formularios.PnlPedidos
+Método: cargarOpciones()
+
+Código exacto que recuerda las selecciones actuales:
+
+    Cliente clienteActual = (Cliente) cboClientes.getSelectedItem();
+    Servicio servicioActual = (Servicio) cboServicios.getSelectedItem();
+    Integer idClienteActual = clienteActual == null ? null : clienteActual.getId();
+    Integer idServicioActual = servicioActual == null ? null : servicioActual.getId();
+
+Después de consultar y cargar nuevamente las opciones, se buscan esos mismos IDs:
+
+    for (Cliente cliente : (List<Cliente>) resultado[0]) cboClientes.addItem(cliente);
+    for (Servicio servicio : (List<Servicio>) resultado[1]) cboServicios.addItem(servicio);
+    seleccionarCliente(idClienteActual);
+    seleccionarServicio(idServicioActual);
+
+Clase: formularios.PnlPedidos
+Método: seleccionarCliente(Integer idCliente)
+
+    private void seleccionarCliente(Integer idCliente) {
+        if (idCliente == null) return;
+        for (int i = 0; i < cboClientes.getItemCount(); i++) {
+            if (cboClientes.getItemAt(i).getId() == idCliente) {
+                cboClientes.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+El método `seleccionarServicio` hace la misma búsqueda usando el ID del servicio:
+
+    private void seleccionarServicio(Integer idServicio) {
+        if (idServicio == null) return;
+        for (int i = 0; i < cboServicios.getItemCount(); i++) {
+            if (cboServicios.getItemAt(i).getId() == idServicio) {
+                cboServicios.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+Cuando se guarda el pedido, el ID autogenerado del encabezado se obtiene así:
+
+    try (PreparedStatement ps = con.prepareStatement(sqlPedido, Statement.RETURN_GENERATED_KEYS)) {
+        ps.setInt(1, idCliente);
+        ps.setDate(2, java.sql.Date.valueOf(LocalDate.now()));
+        ps.setBigDecimal(3, total);
+        ps.executeUpdate();
+        try (var rs = ps.getGeneratedKeys()) {
+            if (!rs.next()) throw new SQLException("No se generó el identificador del pedido.");
+            idPedido = rs.getInt(1);
+        }
+    }
+
+Y ese ID se agrega en cada detalle:
+
+    for (LineaPedido linea : lineas) {
+        ps.setInt(1, idPedido);
+        ps.setInt(2, linea.getIdServicio());
+        ps.setInt(3, linea.getCantidad());
+        ps.setBigDecimal(4, linea.getPrecioUnitario());
+        ps.addBatch();
+    }
+
+En resumen: `pedido.id_pedido` es el identificador del pedido y `detalle_pedido.id_pedido` repite ese valor para indicar a qué pedido pertenece cada servicio.
+
+
+3. CONTROLES DE LA PANTALLA Y SU RECORRIDO HASTA MYSQL
+------------------------------------------------------
+
+Clase principal de la pantalla: formularios.PnlPedidos
+
+3.1 Cliente
+
+El selector visual es:
+
+    private final JComboBox<Cliente> cboClientes = new JComboBox<>();
+
+Cuando se carga o actualiza la pantalla, `cargarOpciones()` llama a `ClienteDAO.listar("")`. Ese método consulta los clientes en la tabla `cliente`:
+
+Clase: dao.ClienteDAO
+Método: listar(String filtro)
+
+    String sql = "SELECT id_cliente, nombre, telefono, correo FROM cliente WHERE nombre LIKE ? OR correo LIKE ? ORDER BY nombre";
+    try (Connection con = Conexion.getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+        String q = "%" + (filtro == null ? "" : filtro.trim()) + "%"; ps.setString(1, q); ps.setString(2, q);
+        try (ResultSet rs = ps.executeQuery()) { while (rs.next()) lista.add(new Cliente(rs.getInt("id_cliente"), rs.getString("nombre"), rs.getString("telefono"), rs.getString("correo"))); }
+    }
+
+El ID y los datos recibidos se guardan en objetos `Cliente`. El método `toString()` determina el texto que se ve en el selector:
+
+Clase: dominio.Cliente
+
+    public int getId() { return id; }
+    @Override public String toString() { return nombre + " (" + correo + ")"; }
+
+Al registrar, la pantalla obtiene el cliente seleccionado y pasa su ID al DAO:
+
+    Cliente cliente = (Cliente) cboClientes.getSelectedItem();
+    new PedidoDAO().registrar(cliente.getId(), copiaLineas);
+
+Ese ID se guarda en `pedido.id_cliente` mediante `ps.setInt(1, idCliente)`.
+
+3.2 Servicio
+
+El selector visual es:
+
+    private final JComboBox<Servicio> cboServicios = new JComboBox<>();
+
+`cargarOpciones()` llama a `ServicioDAO.listarTodos()`, que a su vez consulta todos los servicios:
+
+Clase: dao.ServicioDAO
+Métodos: listarTodos() y listar(String filtro)
+
+    public List<Servicio> listarTodos() throws PersistenciaException { return listar(""); }
+
+    String sql = "SELECT id_servicio,nombre,descripcion,precio FROM servicio WHERE nombre LIKE ? ORDER BY nombre";
+    try (Connection con=Conexion.getConnection(); PreparedStatement ps=con.prepareStatement(sql)) {
+        ps.setString(1,"%"+(filtro==null?"":filtro.trim())+"%");
+        try(ResultSet rs=ps.executeQuery()){while(rs.next())lista.add(new Servicio(rs.getInt("id_servicio"),rs.getString("nombre"),rs.getString("descripcion"),rs.getBigDecimal("precio")));}
+    }
+
+El texto visible se define en `Servicio.toString()`:
+
+Clase: dominio.Servicio
+
+    public int getId() { return id; }
+    public BigDecimal getPrecio() { return precio; }
+    @Override public String toString() { return nombre + " - ₡" + precio; }
+
+Al pulsar “Agregar servicio”, se leen el servicio y el cliente seleccionados. Si falta alguno, no se agrega la línea:
+
+    Cliente cliente = (Cliente) cboClientes.getSelectedItem();
+    Servicio servicio = (Servicio) cboServicios.getSelectedItem();
+    if (cliente == null || servicio == null) {
+        JOptionPane.showMessageDialog(this, "Seleccione un cliente y un servicio.", "Validación", JOptionPane.WARNING_MESSAGE);
+        return;
+    }
+
+3.3 Cantidad
+
+El contador empieza en uno y permite cantidades desde 1 hasta 10000:
+
+    private final JSpinner spnCantidad = new JSpinner(new SpinnerNumberModel(1, 1, 10000, 1));
+
+Al agregar, la cantidad se copia y el contador vuelve a uno:
+
+    int cantidad = (int) spnCantidad.getValue();
+    spnCantidad.setValue(1);
+
+3.4 Botón “Agregar servicio”
+
+El botón conecta el clic con el método `agregarLinea()`:
+
+    btnAgregar.addActionListener(e -> agregarLinea());
+
+Si ya hay una línea para el mismo servicio, suma la nueva cantidad a la anterior. Esto evita repetir el mismo servicio como dos líneas separadas:
+
+    for (int i = 0; i < lineas.size(); i++) {
+        LineaPedido actual = lineas.get(i);
+        if (actual.getIdServicio() == servicio.getId()) {
+            lineas.set(i, new LineaPedido(actual.getIdServicio(), actual.getNombreServicio(),
+                    actual.getCantidad() + cantidad, actual.getPrecioUnitario()));
+            refrescarTabla();
+            return;
+        }
+    }
+    lineas.add(new LineaPedido(servicio.getId(), servicio.getNombre(), cantidad, servicio.getPrecio()));
+    refrescarTabla();
+
+La lista `lineas` mantiene temporalmente los servicios del pedido antes de guardarlos en la base de datos.
+
+3.5 Clase que representa cada línea
+
+Clase: dominio.LineaPedido
+
+    private final int idServicio;
+    private final String nombreServicio;
+    private final int cantidad;
+    private final BigDecimal precioUnitario;
+
+    public int getIdServicio() { return idServicio; }
+    public String getNombreServicio() { return nombreServicio; }
+    public int getCantidad() { return cantidad; }
+    public BigDecimal getPrecioUnitario() { return precioUnitario; }
+    public BigDecimal getSubtotal() { return precioUnitario.multiply(BigDecimal.valueOf(cantidad)); }
+
+La línea guarda el ID del servicio, su nombre, cantidad y precio. El subtotal es precio por cantidad.
+
+3.6 Tabla visual y total
+
+La tabla se forma con estas columnas:
+
+    private final DefaultTableModel modelo = new DefaultTableModel(
+            new Object[]{"Servicio", "Cantidad", "Precio unitario", "Subtotal"}, 0) {
+        @Override public boolean isCellEditable(int row, int column) { return false; }
+    };
+    private final JTable tabla = new JTable(modelo);
+
+Al agregar o quitar una línea, `refrescarTabla()` vuelve a mostrar la lista y suma los subtotales:
+
+    private void refrescarTabla() {
+        modelo.setRowCount(0);
+        BigDecimal total = BigDecimal.ZERO;
+        for (LineaPedido linea : lineas) {
+            modelo.addRow(new Object[]{linea.getNombreServicio(), linea.getCantidad(),
+                "₡" + linea.getPrecioUnitario().toPlainString(), "₡" + linea.getSubtotal().toPlainString()});
+            total = total.add(linea.getSubtotal());
+        }
+        lblTotal.setText("Total: ₡" + total.toPlainString());
+        actualizarEstadoControles();
+    }
+
+Esta tabla es una vista previa del pedido todavía no guardado. El botón “Actualizar listas” recarga clientes y servicios desde la base de datos; la tabla del pedido se actualiza automáticamente al agregar o quitar líneas.
+
+3.7 Botón “Quitar línea seleccionada”
+
+El clic llama a `quitarLinea()`. El método elimina de la lista la fila elegida y después recalcula la tabla y el total:
+
+    btnQuitar.addActionListener(e -> quitarLinea());
+
+    int fila = tabla.getSelectedRow();
+    lineas.remove(tabla.convertRowIndexToModel(fila));
+    refrescarTabla();
+
+Si se quitan todas las líneas, el cliente se puede volver a cambiar.
+
+3.8 Botón “Actualizar listas”
+
+El clic llama a `cargarOpciones()`:
+
+    btnActualizar.addActionListener(e -> cargarOpciones());
+
+Ese método consulta clientes y servicios fuera de la interfaz, usando `SwingWorker`:
+
+    @Override protected Object[] doInBackground() throws Exception {
+        return new Object[]{new ClienteDAO().listar(""), new ServicioDAO().listarTodos()};
+    }
+
+Después reemplaza las opciones y vuelve a seleccionar los mismos IDs que estaban seleccionados antes de recargar. Esto evita que se cambie automáticamente al primer registro.
+
+3.9 Botón “Registrar pedido”
+
+El clic llama al método `registrar()`:
+
+    btnRegistrar.addActionListener(e -> registrar());
+
+La pantalla verifica que exista cliente y al menos una línea, copia las líneas y realiza el guardado en segundo plano:
+
+    Cliente cliente = (Cliente) cboClientes.getSelectedItem();
+    if (cliente == null || lineas.isEmpty()) {
+        JOptionPane.showMessageDialog(this, "Seleccione un cliente y agregue al menos un servicio.",
+                "Validación", JOptionPane.WARNING_MESSAGE);
+        return;
+    }
+    List<LineaPedido> copiaLineas = List.copyOf(lineas);
+    new SwingWorker<Void, Void>() {
+        @Override protected Void doInBackground() throws Exception {
+            new PedidoDAO().registrar(cliente.getId(), copiaLineas);
+            return null;
+        }
+    }.execute();
+
+Si el guardado termina bien, vacía las líneas y la tabla para permitir armar el siguiente pedido:
+
+    get();
+    lineas.clear();
+    refrescarTabla();
+
+
+4. ¿CÓMO SE GUARDA EN LA BASE DE DATOS?
+---------------------------------------
+
+Clase: dao.PedidoDAO
+Método: registrar(int idCliente, List<LineaPedido> lineas)
+
+Primero valida que exista un ID de cliente y al menos una línea:
+
+    if (idCliente <= 0 || lineas == null || lineas.isEmpty()) {
+        throw new PersistenciaException("Seleccione un cliente y agregue al menos un servicio.");
+    }
+
+Después suma los subtotales y prepara las instrucciones SQL:
+
+    BigDecimal total = lineas.stream()
+            .map(LineaPedido::getSubtotal)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    String sqlPedido = "INSERT INTO pedido(id_cliente, fecha, total) VALUES(?,?,?)";
+    String sqlDetalle = "INSERT INTO detalle_pedido(id_pedido, id_servicio, cantidad, precio_unitario) VALUES(?,?,?,?)";
+
+El método abre la conexión a la base de datos mediante `Conexion.getConnection()` y desactiva el guardado automático. Así el pedido y sus detalles se confirman juntos:
+
+    try (Connection con = Conexion.getConnection()) {
+        con.setAutoCommit(false);
+    }
+
+La línea que abre la conexión es `try (Connection con = Conexion.getConnection()) {`. La línea siguiente, `con.setAutoCommit(false);`, inicia la transacción manual. Después de insertar el encabezado y todos sus detalles, el DAO ejecuta esta línea exacta:
+
+    con.commit();
+
+Después de insertar el encabezado, obtiene su ID generado. Luego prepara una fila de detalle para cada elemento de `lineas` y envía todas las filas:
+
+    try (PreparedStatement ps = con.prepareStatement(sqlDetalle)) {
+        for (LineaPedido linea : lineas) {
+            ps.setInt(1, idPedido);
+            ps.setInt(2, linea.getIdServicio());
+            ps.setInt(3, linea.getCantidad());
+            ps.setBigDecimal(4, linea.getPrecioUnitario());
+            ps.addBatch();
+        }
+        ps.executeBatch();
+    }
+    con.commit();
+
+Si ocurre un error antes del `commit()`, el programa ejecuta `rollback()` para deshacer el encabezado y todas las líneas:
+
+    } catch (SQLException | RuntimeException e) {
+        try { con.rollback(); } catch (SQLException rollback) { e.addSuppressed(rollback); }
+        throw e;
+    }
+
+
+5. TABLAS Y RELACIONES DEL SCRIPT SQL
+-------------------------------------
+
+El script SQL crea `pedido` con un cliente por encabezado. `id_cliente` es la relación que asocia ese pedido a un único cliente:
+
+    CREATE TABLE IF NOT EXISTS pedido (
+        id_pedido INT AUTO_INCREMENT PRIMARY KEY,
+        id_cliente INT NOT NULL,
+        fecha DATE NOT NULL,
+        total DECIMAL(10,2) NOT NULL,
+        CONSTRAINT fk_pedido_cliente
+            FOREIGN KEY (id_cliente) REFERENCES cliente(id_cliente)
+            ON DELETE RESTRICT ON UPDATE CASCADE
+    ) ENGINE=InnoDB;
+
+La tabla de detalle permite varias líneas para el mismo pedido. La restricción `UNIQUE (id_pedido, id_servicio)` pide que un mismo servicio aparezca una sola vez por pedido; por eso la pantalla acumula cantidades si se agrega de nuevo:
+
+    CREATE TABLE IF NOT EXISTS detalle_pedido (
+        id_detalle INT AUTO_INCREMENT PRIMARY KEY,
+        id_pedido INT NOT NULL,
+        id_servicio INT NOT NULL,
+        cantidad INT NOT NULL,
+        precio_unitario DECIMAL(10,2) NOT NULL,
+        CONSTRAINT uq_detalle_pedido_servicio UNIQUE (id_pedido, id_servicio),
+        CONSTRAINT fk_detalle_pedido
+            FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido)
+            ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT fk_detalle_servicio
+            FOREIGN KEY (id_servicio) REFERENCES servicio(id_servicio)
+            ON DELETE RESTRICT ON UPDATE CASCADE
+    ) ENGINE=InnoDB;
+
+
+6. RESUMEN DEL CAMINO COMPLETO
+------------------------------
+
+1. La pantalla carga clientes y servicios desde `ClienteDAO` y `ServicioDAO`.
+2. Se elige un cliente, un servicio y una cantidad.
+3. “Agregar servicio” crea o actualiza una `LineaPedido` en la lista temporal `lineas`.
+4. La cantidad vuelve a uno y la tabla visual muestra servicios y total.
+5. Al existir una línea, el selector de cliente queda bloqueado.
+6. “Registrar pedido” llama a `PedidoDAO.registrar(cliente.getId(), copiaLineas)`.
+7. `PedidoDAO` inserta una fila en `pedido`, obtiene `id_pedido` y agrega todas las filas en `detalle_pedido` con ese ID.
+8. `commit()` confirma todo junto. Si falla, `rollback()` deshace los cambios.
+9. Al terminar bien, se vacía el pedido temporal y se puede comenzar otro.
+
+La conexión JDBC se obtiene con `Conexion.getConnection()`, que carga el controlador MySQL y abre la conexión configurada en `clases.Conexion`.
