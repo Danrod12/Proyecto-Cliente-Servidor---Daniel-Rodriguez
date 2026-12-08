@@ -47,6 +47,7 @@ public class FrmPrincipal extends JFrame {
         if (esAdministrador()) {
             modulos.addTab("Administrar usuarios", new PnlUsuarios(usuario.getCorreo()));
             modulos.addTab("Bitácora de accesos", new PnlBitacora());
+            modulos.addTab("Pedidos de clientes", new PnlPedidosAdmin());
         }
 
         JMenuBar barra = new JMenuBar();

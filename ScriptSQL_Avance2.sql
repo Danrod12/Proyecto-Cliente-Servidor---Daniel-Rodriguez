@@ -53,11 +53,29 @@ CREATE TABLE IF NOT EXISTS pedido (
     id_cliente INT NOT NULL,
     fecha DATE NOT NULL,
     total DECIMAL(10,2) NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
     CONSTRAINT chk_pedido_total CHECK (total > 0),
+    CONSTRAINT chk_pedido_estado CHECK (estado IN ('PENDIENTE', 'COMPLETADO')),
     CONSTRAINT fk_pedido_cliente
         FOREIGN KEY (id_cliente) REFERENCES cliente(id_cliente)
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
+
+-- Actualiza también una base que ya tenía la tabla pedido sin la columna estado.
+SET @sql_estado_pedido = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE pedido ADD COLUMN estado VARCHAR(20) NOT NULL DEFAULT ''PENDIENTE'', ADD CONSTRAINT chk_pedido_estado CHECK (estado IN (''PENDIENTE'', ''COMPLETADO''))',
+        'SELECT ''La columna estado de pedido ya existe'''
+    )
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'pedido'
+      AND column_name = 'estado'
+);
+PREPARE stmt_estado_pedido FROM @sql_estado_pedido;
+EXECUTE stmt_estado_pedido;
+DEALLOCATE PREPARE stmt_estado_pedido;
 
 CREATE TABLE IF NOT EXISTS detalle_pedido (
     id_detalle INT AUTO_INCREMENT PRIMARY KEY,
